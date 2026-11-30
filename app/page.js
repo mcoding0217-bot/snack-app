@@ -73,12 +73,12 @@ const items = (s) => {
 function Qty({ v, set }) {
   return (
     <div className="q">
-      <button type="button" className="g" onClick={() => set(Math.max(1, v - 1))}>−</button>
+      <button type="button" className="g" onClick={() => set(Math.max(0, v - 1))}>−</button>
       <input
         type="number"
-        min="1"
+        min="0"
         value={v}
-        onChange={(e) => set(Math.max(1, parseInt(e.target.value, 10) || 1))}
+        onChange={(e) => set(Math.max(0, parseInt(e.target.value, 10) || 0))}
       />
       <button type="button" className="g" onClick={() => set(v + 1)}>＋</button>
     </div>
@@ -91,28 +91,32 @@ function SnackForm({ date, initial, secret, onSaved, onClose }) {
   );
   const [milk, setMilk] = useState(initial ? initial.milk : 0);
   const [egg, setEgg] = useState(initial ? initial.egg : 0);
+  const [milkOn, setMilkOn] = useState(initial ? initial.milk > 0 : false);
+  const [eggOn, setEggOn] = useState(initial ? initial.egg > 0 : false);
   const [others, setOthers] = useState(initial ? (initial.others || []).map((o) => ({ ...o })) : []);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
   const submit = async () => {
     const nm = name.trim();
-    const oth = others.filter((o) => o.n.trim()).map((o) => ({ n: o.n.trim(), q: Math.max(1, o.q) }));
+    const mv = milkOn ? milk : 0;
+    const ev = eggOn ? egg : 0;
+    const oth = others.filter((o) => o.n.trim() && o.q > 0).map((o) => ({ n: o.n.trim(), q: o.q }));
     if (!nm) return setMsg('이름을 입력해 주세요.');
-    if (!milk && !egg && !oth.length) return setMsg('간식을 하나 이상 선택해 주세요.');
+    if (!mv && !ev && !oth.length) return setMsg('간식을 하나 이상 선택하고 수량을 1개 이상으로 입력해 주세요.');
     setBusy(true);
     setMsg('');
     try {
       if (initial) {
         const { error } = await supabase.rpc('update_snack', {
-          p_id: initial.id, p_secret: secret, p_name: nm, p_milk: milk, p_egg: egg, p_others: oth,
+          p_id: initial.id, p_secret: secret, p_name: nm, p_milk: mv, p_egg: ev, p_others: oth,
         });
         if (error) throw error;
         onSaved('수정되었습니다.', false);
       } else {
         const pin = makePin();
         const { data, error } = await supabase.rpc('create_snack', {
-          p_date: date, p_name: nm, p_milk: milk, p_egg: egg, p_others: oth, p_pin: pin,
+          p_date: date, p_name: nm, p_milk: mv, p_egg: ev, p_others: oth, p_pin: pin,
         });
         if (error) throw error;
         try { localStorage.setItem('snack_name', nm); } catch (e) {}
@@ -134,14 +138,22 @@ function SnackForm({ date, initial, secret, onSaved, onClose }) {
 
       <label>🥛 우유</label>
       <div className="row">
-        <input type="checkbox" checked={milk > 0} onChange={(e) => setMilk(e.target.checked ? DEFAULT_QTY : 0)} />
-        {milk > 0 ? <Qty v={milk} set={setMilk} /> : <span className="sub">선택하면 수량 입력</span>}
+        <input
+          type="checkbox"
+          checked={milkOn}
+          onChange={(e) => { setMilkOn(e.target.checked); if (e.target.checked && milk === 0) setMilk(DEFAULT_QTY); }}
+        />
+        {milkOn ? <Qty v={milk} set={setMilk} /> : <span className="sub">선택하면 수량 입력</span>}
       </div>
 
       <label>🥚 계란</label>
       <div className="row">
-        <input type="checkbox" checked={egg > 0} onChange={(e) => setEgg(e.target.checked ? DEFAULT_QTY : 0)} />
-        {egg > 0 ? <Qty v={egg} set={setEgg} /> : <span className="sub">선택하면 수량 입력</span>}
+        <input
+          type="checkbox"
+          checked={eggOn}
+          onChange={(e) => { setEggOn(e.target.checked); if (e.target.checked && egg === 0) setEgg(DEFAULT_QTY); }}
+        />
+        {eggOn ? <Qty v={egg} set={setEgg} /> : <span className="sub">선택하면 수량 입력</span>}
       </div>
 
       <label>🍪 기타 간식</label>
