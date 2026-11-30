@@ -1,0 +1,464 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { createClient } from '@supabase/supabase-js';
+
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL || 'http://localhost:54321',
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'missing-key'
+);
+
+const DEFAULT_QTY = 30;
+const pad = (n) => String(n).padStart(2, '0');
+const ymd = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`;
+const fmtKo = (k) => {
+  const [a, b, c] = k.split('-');
+  return `${a}년 ${Number(b)}월 ${Number(c)}일`;
+};
+const DOW = ['일', '월', '화', '수', '목', '금', '토'];
+
+const ERR = {
+  TAKEN: '죄송합니다. 해당 날짜는 이미 다른 회원이 신청했습니다. 다른 날짜를 선택해 주세요.',
+  WEEKEND_HOLIDAY: '주말과 공휴일에는 신청할 수 없습니다. 평일을 선택해 주세요.',
+  EMPTY: '간식을 하나 이상 선택해 주세요.',
+  FORBIDDEN: '인증번호가 맞지 않습니다. 본인 또는 관리자만 수정·취소할 수 있어요.',
+  NOT_FOUND: '이미 취소되었거나 없는 신청입니다.',
+  BAD_PIN: '인증번호 형식이 올바르지 않습니다.',
+};
+const errMsg = (e) => {
+  const m = (e && e.message) || '';
+  for (const k of Object.keys(ERR)) if (m.includes(k)) return ERR[k];
+  return '오류가 발생했습니다. 잠시 후 다시 시도해 주세요.';
+};
+
+const getMine = () => {
+  try {
+    return JSON.parse(localStorage.getItem('snack_mine') || '{}');
+  } catch (e) {
+    return {};
+  }
+};
+const setMine = (date, value) => {
+  try {
+    const m = getMine();
+    if (value) m[date] = value;
+    else delete m[date];
+    localStorage.setItem('snack_mine', JSON.stringify(m));
+  } catch (e) {}
+};
+const makePin = () => {
+  const a = new Uint32Array(1);
+  crypto.getRandomValues(a);
+  return String(100000 + (a[0] % 900000));
+};
+
+const reasonBlocked = (key, holidays) => {
+  if (holidays.has(key)) return '공휴일';
+  const [a, b, c] = key.split('-').map(Number);
+  const w = new Date(a, b - 1, c).getDay();
+  if (w === 0) return '일요일';
+  if (w === 6) return '토요일';
+  return '';
+};
+
+const items = (s) => {
+  const l = [];
+  if (s.milk) l.push(['우유', s.milk]);
+  if (s.egg) l.push(['계란', s.egg]);
+  (s.others || []).forEach((o) => l.push([o.n, o.q]));
+  return l;
+};
+
+function Qty({ v, set }) {
+  return (
+    <div className="q">
+      <button type="button" className="g" onClick={() => set(Math.max(1, v - 1))}>−</button>
+      <input
+        type="number"
+        min="1"
+        value={v}
+        onChange={(e) => set(Math.max(1, parseInt(e.target.value, 10) || 1))}
+      />
+      <button type="button" className="g" onClick={() => set(v + 1)}>＋</button>
+    </div>
+  );
+}
+
+function SnackForm({ date, initial, secret, onSaved, onClose }) {
+  const [name, setName] = useState(
+    initial ? initial.name : (typeof window !== 'undefined' && localStorage.getItem('snack_name')) || ''
+  );
+  const [milk, setMilk] = useState(initial ? initial.milk : 0);
+  const [egg, setEgg] = useState(initial ? initial.egg : 0);
+  const [others, setOthers] = useState(initial ? (initial.others || []).map((o) => ({ ...o })) : []);
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const submit = async () => {
+    const nm = name.trim();
+    const oth = others.filter((o) => o.n.trim()).map((o) => ({ n: o.n.trim(), q: Math.max(1, o.q) }));
+    if (!nm) return setMsg('이름을 입력해 주세요.');
+    if (!milk && !egg && !oth.length) return setMsg('간식을 하나 이상 선택해 주세요.');
+    setBusy(true);
+    setMsg('');
+    try {
+      if (initial) {
+        const { error } = await supabase.rpc('update_snack', {
+          p_id: initial.id, p_secret: secret, p_name: nm, p_milk: milk, p_egg: egg, p_others: oth,
+        });
+        if (error) throw error;
+        onSaved('수정되었습니다.', false);
+      } else {
+        const pin = makePin();
+        const { data, error } = await supabase.rpc('create_snack', {
+          p_date: date, p_name: nm, p_milk: milk, p_egg: egg, p_others: oth, p_pin: pin,
+        });
+        if (error) throw error;
+        try { localStorage.setItem('snack_name', nm); } catch (e) {}
+        setMine(date, { id: data, pin });
+        onSaved(`신청이 완료되었습니다 🎉 수정·취소용 인증번호: ${pin} (이 기기에 저장되었어요. 꼭 기억해 주세요)`, true);
+      }
+    } catch (e) {
+      setMsg(errMsg(e));
+      setBusy(false);
+      if ((e && e.message || '').includes('TAKEN')) onSaved(errMsg(e), false, true);
+    }
+  };
+
+  return (
+    <div className="card">
+      <h3>{fmtKo(date)} 간식 {initial ? '수정' : '신청'}</h3>
+      <label>신청자 이름 *</label>
+      <input type="text" maxLength={20} value={name} onChange={(e) => setName(e.target.value)} />
+
+      <label>🥛 우유</label>
+      <div className="row">
+        <input type="checkbox" checked={milk > 0} onChange={(e) => setMilk(e.target.checked ? DEFAULT_QTY : 0)} />
+        {milk > 0 ? <Qty v={milk} set={setMilk} /> : <span className="sub">선택하면 수량 입력</span>}
+      </div>
+
+      <label>🥚 계란</label>
+      <div className="row">
+        <input type="checkbox" checked={egg > 0} onChange={(e) => setEgg(e.target.checked ? DEFAULT_QTY : 0)} />
+        {egg > 0 ? <Qty v={egg} set={setEgg} /> : <span className="sub">선택하면 수량 입력</span>}
+      </div>
+
+      <label>🍪 기타 간식</label>
+      {others.map((o, i) => (
+        <div className="row" key={i}>
+          <input
+            type="text"
+            placeholder="간식 이름"
+            value={o.n}
+            onChange={(e) => setOthers(others.map((x, j) => (j === i ? { ...x, n: e.target.value } : x)))}
+          />
+          <Qty v={o.q} set={(q) => setOthers(others.map((x, j) => (j === i ? { ...x, q } : x)))} />
+          <button type="button" className="r" onClick={() => setOthers(others.filter((_, j) => j !== i))}>삭제</button>
+        </div>
+      ))}
+      <button type="button" className="g" onClick={() => setOthers([...others, { n: '', q: DEFAULT_QTY }])}>
+        + 기타 간식 추가
+      </button>
+
+      {msg && <div className="note err">{msg}</div>}
+      <div className="row" style={{ marginTop: 14 }}>
+        <button type="button" onClick={submit} disabled={busy}>{initial ? '수정 저장' : '신청하기'}</button>
+        <button type="button" className="g" onClick={onClose}>닫기</button>
+      </div>
+    </div>
+  );
+}
+
+function Detail({ date, slot, isAdmin, adminPw, onClose, onChanged, setNote }) {
+  const mine = typeof window !== 'undefined' ? getMine()[date] : null;
+  const [pin, setPin] = useState(mine && slot && mine.id === slot.id ? mine.pin : '');
+  const [editing, setEditing] = useState(false);
+  const [msg, setMsg] = useState('');
+  const secret = isAdmin ? adminPw : pin;
+
+  if (!slot || editing) {
+    return (
+      <SnackForm
+        date={date}
+        initial={editing ? slot : null}
+        secret={secret}
+        onClose={onClose}
+        onSaved={(text, isPin, isErr) => {
+          setNote({ text, pin: isPin, err: !!isErr });
+          onChanged();
+          onClose();
+        }}
+      />
+    );
+  }
+
+  const cancel = async () => {
+    if (!secret) return setMsg('인증번호를 입력해 주세요.');
+    if (!window.confirm('정말 신청을 취소할까요?')) return;
+    const { error } = await supabase.rpc('cancel_snack', { p_id: slot.id, p_secret: secret });
+    if (error) return setMsg(errMsg(error));
+    setMine(date, null);
+    setNote({ text: '신청이 취소되었습니다. 해당 날짜는 다시 신청 가능해요.' });
+    onChanged();
+    onClose();
+  };
+
+  return (
+    <div className="card">
+      <h3>{fmtKo(date)} 간식 신청 현황</h3>
+      <p>신청자: <b>{slot.name}</b></p>
+      <ul>
+        {items(slot).map(([a, b], i) => (<li key={i}>{a} {b}개</li>))}
+      </ul>
+      {!isAdmin && (
+        <>
+          <label>본인 확인 (신청할 때 받은 인증번호)</label>
+          <input type="tel" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.trim())} placeholder="인증번호 6자리" />
+        </>
+      )}
+      {isAdmin && <p className="sub">관리자로 접속 중이라 인증번호 없이 수정·취소할 수 있습니다.</p>}
+      {msg && <div className="note err">{msg}</div>}
+      <div className="row" style={{ marginTop: 10 }}>
+        <button type="button" onClick={() => (secret ? setEditing(true) : setMsg('인증번호를 입력해 주세요.'))}>수정</button>
+        <button type="button" className="r" onClick={cancel}>신청 취소</button>
+        <button type="button" className="g" onClick={onClose}>닫기</button>
+      </div>
+    </div>
+  );
+}
+
+function Admin({ adminPw, setAdminPw, ym, setYm, openDate }) {
+  const [pw, setPw] = useState('');
+  const [rows, setRows] = useState([]);
+  const [err, setErr] = useState('');
+  const [q, setQ] = useState('');
+
+  const range = () => [ymd(ym.y, ym.m, 1), ymd(ym.y, ym.m, new Date(ym.y, ym.m + 1, 0).getDate())];
+
+  const fetchRows = useCallback(async (password) => {
+    const from = ymd(ym.y, ym.m, 1);
+    const to = ymd(ym.y, ym.m, new Date(ym.y, ym.m + 1, 0).getDate());
+    return supabase.rpc('admin_list', { p_pw: password, p_from: from, p_to: to });
+  }, [ym]);
+
+  useEffect(() => {
+    if (!adminPw) return;
+    fetchRows(adminPw).then(({ data, error }) => {
+      if (error) {
+        setErr(errMsg(error));
+        setAdminPw('');
+      } else {
+        setRows(data || []);
+      }
+    });
+  }, [adminPw, fetchRows, setAdminPw]);
+
+  const login = async () => {
+    setErr('');
+    const { error } = await fetchRows(pw);
+    if (error) return setErr('관리자 비밀번호가 맞지 않습니다.');
+    try { sessionStorage.setItem('snack_admin', pw); } catch (e) {}
+    setAdminPw(pw);
+    setPw('');
+  };
+
+  if (!adminPw) {
+    return (
+      <div className="card">
+        <h3>🔒 관리자 로그인</h3>
+        <input type="password" placeholder="관리자 비밀번호" value={pw} onChange={(e) => setPw(e.target.value)} />
+        {err && <div className="note err">{err}</div>}
+        <div className="row" style={{ marginTop: 10 }}><button type="button" onClick={login}>로그인</button></div>
+      </div>
+    );
+  }
+
+  const active = rows.filter((r) => r.status === 'active');
+  const cancelled = rows.filter((r) => r.status === 'cancelled');
+  let milk = 0, egg = 0;
+  const other = {};
+  active.forEach((r) => {
+    milk += r.milk || 0;
+    egg += r.egg || 0;
+    (r.others || []).forEach((o) => { other[o.n] = (other[o.n] || 0) + o.q; });
+  });
+  const shown = active.filter((r) => `${r.name} ${items(r).map((x) => x[0]).join(' ')}`.includes(q));
+
+  const csv = () => {
+    const head = ['날짜', '신청자', '우유', '계란', '기타간식', '상태'];
+    const body = rows.map((r) => [
+      r.snack_date, r.name, r.milk || 0, r.egg || 0,
+      (r.others || []).map((o) => `${o.n} ${o.q}`).join('; '),
+      r.status === 'active' ? '신청' : '취소',
+    ]);
+    const text = '﻿' + [head, ...body].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `간식신청_${ym.y}-${pad(ym.m + 1)}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  const [from] = range();
+  return (
+    <div>
+      <div className="bar">
+        <button type="button" className="g" onClick={() => setYm(ym.m === 0 ? { y: ym.y - 1, m: 11 } : { y: ym.y, m: ym.m - 1 })}>◀</button>
+        <b>{from.slice(0, 4)}년 {ym.m + 1}월 현황</b>
+        <button type="button" className="g" onClick={() => setYm(ym.m === 11 ? { y: ym.y + 1, m: 0 } : { y: ym.y, m: ym.m + 1 })}>▶</button>
+      </div>
+      <div className="card">
+        <b>집계</b>
+        <p>🥛 우유 {milk}개 · 🥚 계란 {egg}개</p>
+        <p>{Object.entries(other).map(([a, b]) => `${a} ${b}개`).join(' · ') || '기타 간식 없음'}</p>
+      </div>
+      <div className="card">
+        <input type="search" placeholder="이름·간식 검색" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div style={{ overflowX: 'auto', marginTop: 8 }}>
+          <table>
+            <thead><tr><th>날짜</th><th>신청자</th><th>내역</th><th></th></tr></thead>
+            <tbody>
+              {shown.map((r) => (
+                <tr key={r.id}>
+                  <td>{Number(r.snack_date.slice(8))}일</td>
+                  <td>{r.name}</td>
+                  <td>{items(r).map(([a, b]) => `${a} ${b}`).join(', ')}</td>
+                  <td><button type="button" className="g" onClick={() => openDate(r.snack_date)}>열기</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div className="card">
+        <b>취소된 신청 ({cancelled.length})</b>
+        <p>{cancelled.map((r) => `${fmtKo(r.snack_date)} ${r.name}`).join('\n') || '없음'}</p>
+      </div>
+      <div className="card row">
+        <button type="button" onClick={csv}>⬇ CSV 다운로드</button>
+        <button type="button" className="g" onClick={() => { try { sessionStorage.removeItem('snack_admin'); } catch (e) {} setAdminPw(''); }}>로그아웃</button>
+      </div>
+    </div>
+  );
+}
+
+export default function Home() {
+  const now = new Date();
+  const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() });
+  const [snacks, setSnacks] = useState({});
+  const [holidays, setHolidays] = useState(new Set());
+  const [view, setView] = useState(null);
+  const [tab, setTab] = useState('cal');
+  const [note, setNote] = useState(null);
+  const [adminPw, setAdminPw] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    const from = ymd(ym.y, ym.m, 1);
+    const to = ymd(ym.y, ym.m, new Date(ym.y, ym.m + 1, 0).getDate());
+    const { data, error } = await supabase.rpc('get_snacks', { p_from: from, p_to: to });
+    if (!error) {
+      const o = {};
+      (data || []).forEach((r) => { o[r.snack_date] = r; });
+      setSnacks(o);
+    }
+    setLoading(false);
+  }, [ym]);
+
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 10000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  useEffect(() => {
+    supabase.rpc('get_holidays').then(({ data }) => {
+      if (data) setHolidays(new Set(data.map((x) => (typeof x === 'string' ? x : Object.values(x)[0]))));
+    });
+    try {
+      const p = sessionStorage.getItem('snack_admin');
+      if (p) setAdminPw(p);
+    } catch (e) {}
+  }, []);
+
+  const first = new Date(ym.y, ym.m, 1).getDay();
+  const days = new Date(ym.y, ym.m + 1, 0).getDate();
+  const prev = () => setYm(ym.m === 0 ? { y: ym.y - 1, m: 11 } : { y: ym.y, m: ym.m - 1 });
+  const next = () => setYm(ym.m === 11 ? { y: ym.y + 1, m: 0 } : { y: ym.y, m: ym.m + 1 });
+
+  return (
+    <main>
+      <h1>우리 모임 간식 신청소 🍪</h1>
+      <div className="tabs">
+        <button type="button" className={tab === 'cal' ? '' : 'g'} onClick={() => { setTab('cal'); setView(null); }}>📅 달력</button>
+        <button type="button" className={tab === 'adm' ? '' : 'g'} onClick={() => { setTab('adm'); setView(null); }}>🔒 관리자</button>
+      </div>
+
+      {note && (
+        <div className={`note ${note.err ? 'err' : ''}`}>
+          {note.text}
+          <div style={{ marginTop: 6 }}><button type="button" className="g" onClick={() => setNote(null)}>확인</button></div>
+        </div>
+      )}
+
+      {tab === 'adm' && (
+        <Admin
+          adminPw={adminPw}
+          setAdminPw={setAdminPw}
+          ym={ym}
+          setYm={setYm}
+          openDate={(d) => { setTab('cal'); setView(d); }}
+        />
+      )}
+
+      {tab === 'cal' && view && (
+        <Detail
+          key={view + (snacks[view] ? snacks[view].id : 'new')}
+          date={view}
+          slot={snacks[view]}
+          isAdmin={!!adminPw}
+          adminPw={adminPw}
+          onClose={() => setView(null)}
+          onChanged={load}
+          setNote={setNote}
+        />
+      )}
+
+      {tab === 'cal' && !view && (
+        <>
+          <div className="bar">
+            <button type="button" className="g" onClick={prev}>◀</button>
+            <b>{ym.y}년 {ym.m + 1}월</b>
+            <button type="button" className="g" onClick={next}>▶</button>
+          </div>
+          {loading && <div className="sub" style={{ textAlign: 'center' }}>불러오는 중…</div>}
+          <div className="grid">
+            {DOW.map((w) => (<div className="dw" key={w}>{w}</div>))}
+            {Array.from({ length: first }).map((_, i) => (<div className="d e" key={'e' + i} />))}
+            {Array.from({ length: days }).map((_, i) => {
+              const d = i + 1;
+              const key = ymd(ym.y, ym.m, d);
+              const s = snacks[key];
+              const blocked = reasonBlocked(key, holidays);
+              if (!s && blocked) {
+                return (
+                  <button type="button" key={key} className="d t x" disabled>
+                    <b>{d}</b><span>{blocked}</span><span>신청 불가</span>
+                  </button>
+                );
+              }
+              return (
+                <button type="button" key={key} className={`d ${s ? 't' : ''}`} onClick={() => { setNote(null); setView(key); }}>
+                  <b>{d}</b>
+                  {s ? (<><span className="n">{s.name}</span><span>신청 완료</span></>) : (<span>신청 가능</span>)}
+                </button>
+              );
+            })}
+          </div>
+          <div className="leg"><span>🟩 신청 가능</span><span>⬜ 신청 완료</span><span>🚫 주말·공휴일</span></div>
+        </>
+      )}
+    </main>
+  );
+}
