@@ -56,6 +56,7 @@ const reasonBlocked = (key, holidays) => {
   if (holidays.has(key)) return '공휴일';
   const [a, b, c] = key.split('-').map(Number);
   const w = new Date(a, b - 1, c).getDay();
+  if (c === 31) return '휴관';
   if (w === 0) return '일요일';
   if (w === 6) return '토요일';
   return '';
@@ -395,6 +396,7 @@ export default function Home() {
 
   const first = new Date(ym.y, ym.m, 1).getDay();
   const days = new Date(ym.y, ym.m + 1, 0).getDate();
+  const todayKey = ymd(now.getFullYear(), now.getMonth(), now.getDate());
   const prev = () => setYm(ym.m === 0 ? { y: ym.y - 1, m: 11 } : { y: ym.y, m: ym.m - 1 });
   const next = () => setYm(ym.m === 11 ? { y: ym.y + 1, m: 0 } : { y: ym.y, m: ym.m + 1 });
 
@@ -454,6 +456,14 @@ export default function Home() {
               const key = ymd(ym.y, ym.m, d);
               const s = snacks[key];
               const blocked = reasonBlocked(key, holidays);
+              if (key < todayKey) {
+                return (
+                  <button type="button" key={key} className="d t x" disabled>
+                    <b>{d}</b>
+                    {s ? (<><span className="n">{s.name}</span><span>신청 완료</span></>) : (<span>지난 날짜</span>)}
+                  </button>
+                );
+              }
               if (!s && blocked) {
                 return (
                   <button type="button" key={key} className="d t x" disabled>
@@ -469,7 +479,7 @@ export default function Home() {
               );
             })}
           </div>
-          <div className="leg"><span>🟩 신청 가능</span><span>⬜ 신청 완료</span><span>🚫 주말·공휴일</span></div>
+          <div className="leg"><span>🟩 신청 가능</span><span>⬜ 신청 완료</span><span>🚫 주말·공휴일·31일 휴관</span><span>⏳ 지난 날짜(수정 불가)</span></div>
         </>
       )}
     </main>
