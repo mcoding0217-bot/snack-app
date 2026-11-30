@@ -28,7 +28,7 @@ const ERR = {
 const errMsg = (e) => {
   const m = (e && e.message) || '';
   for (const k of Object.keys(ERR)) if (m.includes(k)) return ERR[k];
-  return '오류가 발생했습니다. 잠시 후 다시 시도해 주세요.';
+  return `오류가 발생했습니다. 잠시 후 다시 시도해 주세요. (상세: ${m || '알 수 없음'})`;
 };
 
 const getMine = () => {
@@ -171,10 +171,13 @@ function SnackForm({ date, initial, secret, onSaved, onClose }) {
 
 function Detail({ date, slot, isAdmin, adminPw, onClose, onChanged, setNote }) {
   const mine = typeof window !== 'undefined' ? getMine()[date] : null;
-  const [pin, setPin] = useState(mine && slot && mine.id === slot.id ? mine.pin : '');
+  const auto = !!(mine && slot && mine.id === slot.id);
+  const [pin, setPin] = useState(auto ? mine.pin : '');
+  const [needPin, setNeedPin] = useState(false);
   const [editing, setEditing] = useState(false);
   const [msg, setMsg] = useState('');
   const secret = isAdmin ? adminPw : pin;
+  const showPinInput = !isAdmin && (!auto || needPin);
 
   if (!slot || editing) {
     return (
@@ -196,7 +199,10 @@ function Detail({ date, slot, isAdmin, adminPw, onClose, onChanged, setNote }) {
     if (!secret) return setMsg('인증번호를 입력해 주세요.');
     if (!window.confirm('정말 신청을 취소할까요?')) return;
     const { error } = await supabase.rpc('cancel_snack', { p_id: slot.id, p_secret: secret });
-    if (error) return setMsg(errMsg(error));
+    if (error) {
+      if ((error.message || '').includes('FORBIDDEN')) setNeedPin(true);
+      return setMsg(errMsg(error));
+    }
     setMine(date, null);
     setNote({ text: '신청이 취소되었습니다. 해당 날짜는 다시 신청 가능해요.' });
     onChanged();
@@ -210,13 +216,14 @@ function Detail({ date, slot, isAdmin, adminPw, onClose, onChanged, setNote }) {
       <ul>
         {items(slot).map(([a, b], i) => (<li key={i}>{a} {b}개</li>))}
       </ul>
-      {!isAdmin && (
+      {showPinInput && (
         <>
           <label>본인 확인 (신청할 때 받은 인증번호)</label>
           <input type="tel" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.trim())} placeholder="인증번호 6자리" />
         </>
       )}
       {isAdmin && <p className="sub">관리자로 접속 중이라 인증번호 없이 수정·취소할 수 있습니다.</p>}
+      {!isAdmin && auto && !needPin && <p className="sub">✅ 이 기기에서 신청한 내역이라 인증번호 없이 수정·취소할 수 있어요.</p>}
       {msg && <div className="note err">{msg}</div>}
       <div className="row" style={{ marginTop: 10 }}>
         <button type="button" onClick={() => (secret ? setEditing(true) : setMsg('인증번호를 입력해 주세요.'))}>수정</button>
@@ -353,6 +360,7 @@ export default function Home() {
   const [note, setNote] = useState(null);
   const [adminPw, setAdminPw] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadErr, setLoadErr] = useState('');
 
   const load = useCallback(async () => {
     const from = ymd(ym.y, ym.m, 1);
@@ -362,6 +370,9 @@ export default function Home() {
       const o = {};
       (data || []).forEach((r) => { o[r.snack_date] = r; });
       setSnacks(o);
+      setLoadErr('');
+    } else {
+      setLoadErr(error.message || String(error));
     }
     setLoading(false);
   }, [ym]);
@@ -401,6 +412,8 @@ export default function Home() {
           <div style={{ marginTop: 6 }}><button type="button" className="g" onClick={() => setNote(null)}>확인</button></div>
         </div>
       )}
+
+      {loadErr && <div className="note err">데이터를 불러오지 못했습니다. (상세: {loadErr})</div>}
 
       {tab === 'adm' && (
         <Admin
