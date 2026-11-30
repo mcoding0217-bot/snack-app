@@ -362,6 +362,7 @@ export default function Home() {
   const [adminPw, setAdminPw] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState('');
+  const [holidaysReady, setHolidaysReady] = useState(false);
 
   const load = useCallback(async () => {
     const from = ymd(ym.y, ym.m, 1);
@@ -379,6 +380,7 @@ export default function Home() {
   }, [ym]);
 
   useEffect(() => {
+    setLoading(true);
     load();
     const t = setInterval(load, 10000);
     return () => clearInterval(t);
@@ -387,6 +389,7 @@ export default function Home() {
   useEffect(() => {
     supabase.rpc('get_holidays').then(({ data }) => {
       if (data) setHolidays(new Set(data.map((x) => (typeof x === 'string' ? x : Object.values(x)[0]))));
+      setHolidaysReady(true);
     });
     try {
       const p = sessionStorage.getItem('snack_admin');
@@ -397,12 +400,13 @@ export default function Home() {
   const first = new Date(ym.y, ym.m, 1).getDay();
   const days = new Date(ym.y, ym.m + 1, 0).getDate();
   const todayKey = ymd(now.getFullYear(), now.getMonth(), now.getDate());
+  const ready = !loading && holidaysReady;
   const prev = () => setYm(ym.m === 0 ? { y: ym.y - 1, m: 11 } : { y: ym.y, m: ym.m - 1 });
   const next = () => setYm(ym.m === 11 ? { y: ym.y + 1, m: 0 } : { y: ym.y, m: ym.m + 1 });
 
   return (
     <main>
-      <h1>A7 간식 신청 🍪</h1>
+      <h1>우리 모임 간식 신청소 🍪</h1>
       <div className="tabs">
         <button type="button" className={tab === 'cal' ? '' : 'g'} onClick={() => { setTab('cal'); setView(null); }}>📅 달력</button>
         <button type="button" className={tab === 'adm' ? '' : 'g'} onClick={() => { setTab('adm'); setView(null); }}>🔒 관리자</button>
@@ -455,6 +459,13 @@ export default function Home() {
               const d = i + 1;
               const key = ymd(ym.y, ym.m, d);
               const s = snacks[key];
+              if (!ready) {
+                return (
+                  <button type="button" key={key} className="d t x" disabled>
+                    <b>{d}</b><span>…</span>
+                  </button>
+                );
+              }
               const blocked = reasonBlocked(key, holidays);
               if (key < todayKey) {
                 return (
