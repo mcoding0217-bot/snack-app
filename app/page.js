@@ -363,18 +363,42 @@ function Admin({ adminPw, setAdminPw, ym, setYm, openDate }) {
   );
 }
 
+// 공휴일은 처음 화면에서 바로 쓰도록 내장하고, 서버 값이 오면 그 값으로 덮어씁니다.
+const BUILTIN_HOLIDAYS = [
+  '2026-01-01','2026-02-16','2026-02-17','2026-02-18','2026-03-01','2026-03-02',
+  '2026-05-01','2026-05-05','2026-05-24','2026-05-25','2026-06-03','2026-06-06',
+  '2026-08-15','2026-08-17','2026-09-24','2026-09-25','2026-09-26','2026-10-03',
+  '2026-10-05','2026-10-09','2026-12-25',
+  '2027-01-01','2027-02-06','2027-02-07','2027-02-08','2027-02-09','2027-03-01',
+  '2027-05-01','2027-05-05','2027-05-13','2027-06-06','2027-08-15','2027-08-16',
+  '2027-09-14','2027-09-15','2027-09-16','2027-10-03','2027-10-04','2027-10-09',
+  '2027-10-11','2027-12-25',
+];
+const cacheKey = (y, m) => `snack_cache_${y}-${pad(m + 1)}`;
+const readCache = (y, m) => {
+  try {
+    const v = localStorage.getItem(cacheKey(y, m));
+    return v ? JSON.parse(v) : null;
+  } catch (e) {
+    return null;
+  }
+};
+const writeCache = (y, m, o) => {
+  try { localStorage.setItem(cacheKey(y, m), JSON.stringify(o)); } catch (e) {}
+};
+
 export default function Home() {
   const now = new Date();
   const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() });
   const [snacks, setSnacks] = useState({});
-  const [holidays, setHolidays] = useState(new Set());
+  const [holidays, setHolidays] = useState(new Set(BUILTIN_HOLIDAYS));
   const [view, setView] = useState(null);
   const [tab, setTab] = useState('cal');
   const [note, setNote] = useState(null);
   const [adminPw, setAdminPw] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState('');
-  const [holidaysReady, setHolidaysReady] = useState(false);
+  const [stale, setStale] = useState(false);
 
   const load = useCallback(async () => {
     const from = ymd(ym.y, ym.m, 1);
@@ -384,6 +408,8 @@ export default function Home() {
       const o = {};
       (data || []).forEach((r) => { o[r.snack_date] = r; });
       setSnacks(o);
+      writeCache(ym.y, ym.m, o);
+      setStale(false);
       setLoadErr('');
     } else {
       setLoadErr(error.message || String(error));
@@ -392,7 +418,17 @@ export default function Home() {
   }, [ym]);
 
   useEffect(() => {
-    setLoading(true);
+    // 지난번에 본 내용이 있으면 먼저 바로 보여 주고, 서버 최신값이 오면 바꿉니다.
+    const c = readCache(ym.y, ym.m);
+    if (c) {
+      setSnacks(c);
+      setStale(true);
+      setLoading(false);
+    } else {
+      setSnacks({});
+      setStale(false);
+      setLoading(true);
+    }
     load();
     const t = setInterval(load, 10000);
     return () => clearInterval(t);
@@ -401,7 +437,6 @@ export default function Home() {
   useEffect(() => {
     supabase.rpc('get_holidays').then(({ data }) => {
       if (data) setHolidays(new Set(data.map((x) => (typeof x === 'string' ? x : Object.values(x)[0]))));
-      setHolidaysReady(true);
     });
     try {
       const p = sessionStorage.getItem('snack_admin');
@@ -412,13 +447,13 @@ export default function Home() {
   const first = new Date(ym.y, ym.m, 1).getDay();
   const days = new Date(ym.y, ym.m + 1, 0).getDate();
   const todayKey = ymd(now.getFullYear(), now.getMonth(), now.getDate());
-  const ready = !loading && holidaysReady;
+  const ready = !loading;
   const prev = () => setYm(ym.m === 0 ? { y: ym.y - 1, m: 11 } : { y: ym.y, m: ym.m - 1 });
   const next = () => setYm(ym.m === 11 ? { y: ym.y + 1, m: 0 } : { y: ym.y, m: ym.m + 1 });
 
   return (
     <main>
-      <h1>🍪 A7 간식 신청 🍪</h1>
+      <h1>🍪  A7 간식 신청 🍪</h1>
       <div className="tabs">
         <button type="button" className={tab === 'cal' ? '' : 'g'} onClick={() => { setTab('cal'); setView(null); }}>📅 달력</button>
         <button type="button" className={tab === 'adm' ? '' : 'g'} onClick={() => { setTab('adm'); setView(null); }}>🔒 관리자</button>
@@ -464,6 +499,7 @@ export default function Home() {
             <button type="button" className="g" onClick={next}>▶</button>
           </div>
           {loading && <div className="sub" style={{ textAlign: 'center' }}>불러오는 중…</div>}
+          {!loading && stale && <div className="sub" style={{ textAlign: 'center' }}>최신 내용 확인 중…</div>}
           <div className="grid">
             {DOW.map((w) => (<div className="dw" key={w}>{w}</div>))}
             {Array.from({ length: first }).map((_, i) => (<div className="d e" key={'e' + i} />))}
