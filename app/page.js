@@ -185,12 +185,11 @@ function SnackForm({ date, initial, secret, onSaved, onClose }) {
 function Detail({ date, slot, isAdmin, adminPw, onClose, onChanged, setNote }) {
   const mine = typeof window !== 'undefined' ? getMine()[date] : null;
   const auto = !!(mine && slot && mine.id === slot.id);
-  const [pin, setPin] = useState(auto ? mine.pin : '');
+  const pin = auto ? mine.pin : '';
   const [needPin, setNeedPin] = useState(false);
   const [editing, setEditing] = useState(false);
   const [msg, setMsg] = useState('');
   const secret = isAdmin ? adminPw : pin;
-  const showPinInput = !isAdmin && (!auto || needPin);
 
   if (!slot || editing) {
     return (
@@ -232,17 +231,11 @@ function Detail({ date, slot, isAdmin, adminPw, onClose, onChanged, setNote }) {
       <ul>
         {items(slot).map(([a, b], i) => (<li key={i}>{a} {b}</li>))}
       </ul>
-      {showPinInput && (
-        <>
-          <label>내 신청 수정 (신청할 때 받은 인증번호)</label>
-          <input type="tel" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.trim())} placeholder="인증번호 6자리" />
-        </>
-      )}
       {isAdmin && <p className="sub">관리자로 접속 중이라 입력 없이 수정·취소할 수 있습니다.</p>}
-      {!isAdmin && auto && !needPin && <p className="sub">✅ 이 기기에서 신청한 내역이라 입력 없이 수정·취소할 수 있어요.</p>}
+      {!isAdmin && canCancel && <p className="sub">✅ 이 기기에서 신청한 내역이라 입력 없이 수정·취소할 수 있어요.</p>}
       {msg && <div className="note err">{msg}</div>}
       <div className="row" style={{ marginTop: 10 }}>
-        <button type="button" onClick={() => (secret ? setEditing(true) : setMsg('수정하려면 인증번호를 입력해 주세요.'))}>수정</button>
+        {canCancel && <button type="button" onClick={() => setEditing(true)}>수정</button>}
         {canCancel && <button type="button" className="r" onClick={cancel}>신청 취소</button>}
         <button type="button" className="g" onClick={onClose}>닫기</button>
       </div>
@@ -456,7 +449,7 @@ export default function Home() {
 
   return (
     <main>
-      <h1>🍪 A7 간식 신청 🍪</h1>
+      <h1>우리 모임 간식 신청소 🍪</h1>
       <div className="tabs">
         <button type="button" className={tab === 'cal' ? '' : 'g'} onClick={() => { setTab('cal'); setView(null); }}>📅 달력</button>
         <button type="button" className={tab === 'adm' ? '' : 'g'} onClick={() => { setTab('adm'); setView(null); }}>🔒 관리자</button>
