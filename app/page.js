@@ -103,7 +103,7 @@ function SnackForm({ date, initial, secret, onSaved, onClose }) {
     const ev = eggOn ? egg : 0;
     const oth = others.filter((o) => o.n.trim() && o.q > 0).map((o) => ({ n: o.n.trim(), q: o.q }));
     if (!nm) return setMsg('이름을 입력해 주세요.');
-    if (!mv && !ev && !oth.length) return setMsg('매점에서 주문하실 간식 갯수를 입력하세요.(주문안함 -> 0개)');
+    if (!mv && !ev && !oth.length) return setMsg('간식을 하나 이상 선택하고 수량을 1개 이상으로 입력해 주세요.');
     setBusy(true);
     setMsg('');
     try {
@@ -187,7 +187,6 @@ function Detail({ date, slot, isAdmin, adminPw, onClose, onChanged, setNote }) {
   const auto = !!(mine && slot && mine.id === slot.id);
   const [pin, setPin] = useState(auto ? mine.pin : '');
   const [needPin, setNeedPin] = useState(false);
-  const [nameIn, setNameIn] = useState('');
   const [editing, setEditing] = useState(false);
   const [msg, setMsg] = useState('');
   const secret = isAdmin ? adminPw : pin;
@@ -209,18 +208,15 @@ function Detail({ date, slot, isAdmin, adminPw, onClose, onChanged, setNote }) {
     );
   }
 
+  // 취소 메뉴는 신청한 본인(같은 기기) 또는 관리자에게만 보입니다.
+  const canCancel = isAdmin || (auto && !needPin);
+
   const cancel = async () => {
-    const useSecret = isAdmin || (auto && !needPin);
-    if (!useSecret && !nameIn.trim()) return setMsg('취소하려면 신청자 이름을 입력해 주세요.');
+    if (!canCancel) return;
     if (!window.confirm('정말 신청을 취소할까요?')) return;
-    const { error } = useSecret
-      ? await supabase.rpc('cancel_snack', { p_id: slot.id, p_secret: secret })
-      : await supabase.rpc('cancel_snack_by_name', { p_id: slot.id, p_name: nameIn });
+    const { error } = await supabase.rpc('cancel_snack', { p_id: slot.id, p_secret: secret });
     if (error) {
-      if ((error.message || '').includes('FORBIDDEN')) {
-        if (useSecret) setNeedPin(true);
-        return setMsg(useSecret ? errMsg(error) : '신청자 이름이 일치하지 않습니다. 신청할 때 입력한 이름을 똑같이 입력해 주세요.');
-      }
+      if ((error.message || '').includes('FORBIDDEN')) setNeedPin(true);
       return setMsg(errMsg(error));
     }
     setMine(date, null);
@@ -238,18 +234,16 @@ function Detail({ date, slot, isAdmin, adminPw, onClose, onChanged, setNote }) {
       </ul>
       {showPinInput && (
         <>
-          <label>신청 취소: 신청자 이름 입력</label>
-          <input type="text" value={nameIn} onChange={(e) => setNameIn(e.target.value)} placeholder="신청할 때 입력한 이름" maxLength={20} />
-          <label>신청 수정: 인증번호 입력</label>
-          <input type="tel" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.trim())} placeholder="인증번호 6자리 (수정할 때만)" />
+          <label>내 신청 수정 (신청할 때 받은 인증번호)</label>
+          <input type="tel" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.trim())} placeholder="인증번호 6자리" />
         </>
       )}
       {isAdmin && <p className="sub">관리자로 접속 중이라 입력 없이 수정·취소할 수 있습니다.</p>}
       {!isAdmin && auto && !needPin && <p className="sub">✅ 이 기기에서 신청한 내역이라 입력 없이 수정·취소할 수 있어요.</p>}
       {msg && <div className="note err">{msg}</div>}
       <div className="row" style={{ marginTop: 10 }}>
-        <button type="button" onClick={() => (secret ? setEditing(true) : setMsg('수정하려면 인증번호를 입력해 주세요. (취소는 신청자 이름만 입력하면 됩니다)'))}>수정</button>
-        <button type="button" className="r" onClick={cancel}>신청 취소</button>
+        <button type="button" onClick={() => (secret ? setEditing(true) : setMsg('수정하려면 인증번호를 입력해 주세요.'))}>수정</button>
+        {canCancel && <button type="button" className="r" onClick={cancel}>신청 취소</button>}
         <button type="button" className="g" onClick={onClose}>닫기</button>
       </div>
     </div>
