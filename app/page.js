@@ -64,9 +64,9 @@ const reasonBlocked = (key, holidays) => {
 
 const items = (s) => {
   const l = [];
-  if (s.milk) l.push(['우유', s.milk]);
-  if (s.egg) l.push(['계란', s.egg]);
-  (s.others || []).forEach((o) => l.push([o.n, o.q]));
+  l.push(['우유', s.milk > 0 ? `${s.milk}개` : '주문안함']);
+  l.push(['계란', s.egg > 0 ? `${s.egg}개` : '주문안함']);
+  (s.others || []).forEach((o) => l.push([o.n, `${o.q}개`]));
   return l;
 };
 
@@ -187,6 +187,7 @@ function Detail({ date, slot, isAdmin, adminPw, onClose, onChanged, setNote }) {
   const auto = !!(mine && slot && mine.id === slot.id);
   const [pin, setPin] = useState(auto ? mine.pin : '');
   const [needPin, setNeedPin] = useState(false);
+  const [nameIn, setNameIn] = useState('');
   const [editing, setEditing] = useState(false);
   const [msg, setMsg] = useState('');
   const secret = isAdmin ? adminPw : pin;
@@ -209,11 +210,17 @@ function Detail({ date, slot, isAdmin, adminPw, onClose, onChanged, setNote }) {
   }
 
   const cancel = async () => {
-    if (!secret) return setMsg('인증번호를 입력해 주세요.');
+    const useSecret = isAdmin || (auto && !needPin);
+    if (!useSecret && !nameIn.trim()) return setMsg('취소하려면 신청자 이름을 입력해 주세요.');
     if (!window.confirm('정말 신청을 취소할까요?')) return;
-    const { error } = await supabase.rpc('cancel_snack', { p_id: slot.id, p_secret: secret });
+    const { error } = useSecret
+      ? await supabase.rpc('cancel_snack', { p_id: slot.id, p_secret: secret })
+      : await supabase.rpc('cancel_snack_by_name', { p_id: slot.id, p_name: nameIn });
     if (error) {
-      if ((error.message || '').includes('FORBIDDEN')) setNeedPin(true);
+      if ((error.message || '').includes('FORBIDDEN')) {
+        if (useSecret) setNeedPin(true);
+        return setMsg(useSecret ? errMsg(error) : '신청자 이름이 일치하지 않습니다. 신청할 때 입력한 이름을 똑같이 입력해 주세요.');
+      }
       return setMsg(errMsg(error));
     }
     setMine(date, null);
@@ -227,19 +234,21 @@ function Detail({ date, slot, isAdmin, adminPw, onClose, onChanged, setNote }) {
       <h3>{fmtKo(date)} 간식 신청 현황</h3>
       <p>신청자: <b>{slot.name}</b></p>
       <ul>
-        {items(slot).map(([a, b], i) => (<li key={i}>{a} {b}개</li>))}
+        {items(slot).map(([a, b], i) => (<li key={i}>{a} {b}</li>))}
       </ul>
       {showPinInput && (
         <>
-          <label>본인 확인 (신청할 때 받은 인증번호)</label>
-          <input type="tel" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.trim())} placeholder="인증번호 6자리" />
+          <label>신청 취소: 신청자 이름 입력</label>
+          <input type="text" value={nameIn} onChange={(e) => setNameIn(e.target.value)} placeholder="신청할 때 입력한 이름" maxLength={20} />
+          <label>신청 수정: 인증번호 입력</label>
+          <input type="tel" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.trim())} placeholder="인증번호 6자리 (수정할 때만)" />
         </>
       )}
-      {isAdmin && <p className="sub">관리자로 접속 중이라 인증번호 없이 수정·취소할 수 있습니다.</p>}
-      {!isAdmin && auto && !needPin && <p className="sub">✅ 이 기기에서 신청한 내역이라 인증번호 없이 수정·취소할 수 있어요.</p>}
+      {isAdmin && <p className="sub">관리자로 접속 중이라 입력 없이 수정·취소할 수 있습니다.</p>}
+      {!isAdmin && auto && !needPin && <p className="sub">✅ 이 기기에서 신청한 내역이라 입력 없이 수정·취소할 수 있어요.</p>}
       {msg && <div className="note err">{msg}</div>}
       <div className="row" style={{ marginTop: 10 }}>
-        <button type="button" onClick={() => (secret ? setEditing(true) : setMsg('인증번호를 입력해 주세요.'))}>수정</button>
+        <button type="button" onClick={() => (secret ? setEditing(true) : setMsg('수정하려면 인증번호를 입력해 주세요. (취소는 신청자 이름만 입력하면 됩니다)'))}>수정</button>
         <button type="button" className="r" onClick={cancel}>신청 취소</button>
         <button type="button" className="g" onClick={onClose}>닫기</button>
       </div>
@@ -453,7 +462,7 @@ export default function Home() {
 
   return (
     <main>
-      <h1>🍪  A7 간식 신청 🍪</h1>
+      <h1>우리 모임 간식 신청소 🍪</h1>
       <div className="tabs">
         <button type="button" className={tab === 'cal' ? '' : 'g'} onClick={() => { setTab('cal'); setView(null); }}>📅 달력</button>
         <button type="button" className={tab === 'adm' ? '' : 'g'} onClick={() => { setTab('adm'); setView(null); }}>🔒 관리자</button>
