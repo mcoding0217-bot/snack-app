@@ -103,7 +103,7 @@ function SnackForm({ date, initial, secret, onSaved, onClose }) {
     const ev = eggOn ? egg : 0;
     const oth = others.filter((o) => o.n.trim() && o.q > 0).map((o) => ({ n: o.n.trim(), q: o.q }));
     if (!nm) return setMsg('이름을 입력해 주세요.');
-    if (!mv && !ev && !oth.length) return setMsg('간식을 하나 이상 선택하고 수량을 1개 이상으로 입력해 주세요.');
+    if (!mv && !ev && !oth.length) return setMsg('매점에서 주문하실 간식 갯수를 입력하세요.(주문안함 -> 0개)');
     setBusy(true);
     setMsg('');
     try {
