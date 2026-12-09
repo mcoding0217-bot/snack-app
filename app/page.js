@@ -20,7 +20,6 @@ const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 const ERR = {
   TAKEN: '죄송합니다. 해당 날짜는 이미 다른 회원이 신청했습니다. 다른 날짜를 선택해 주세요.',
   WEEKEND_HOLIDAY: '주말과 공휴일에는 신청할 수 없습니다. 평일을 선택해 주세요.',
-  EMPTY: '간식을 하나 이상 선택해 주세요.',
   FORBIDDEN: '인증번호가 맞지 않습니다. 본인 또는 관리자만 수정·취소할 수 있어요.',
   NOT_FOUND: '이미 취소되었거나 없는 신청입니다.',
   BAD_PIN: '인증번호 형식이 올바르지 않습니다.',
@@ -64,8 +63,8 @@ const reasonBlocked = (key, holidays) => {
 
 const items = (s) => {
   const l = [];
-  l.push(['우유', s.milk > 0 ? `${s.milk}개` : '주문안함']);
-  l.push(['계란', s.egg > 0 ? `${s.egg}개` : '주문안함']);
+  l.push(['우유', s.milk > 0 ? `${s.milk}개` : '신청안함']);
+  l.push(['계란', s.egg > 0 ? `${s.egg}개` : '신청안함']);
   (s.others || []).forEach((o) => l.push([o.n, `${o.q}개`]));
   return l;
 };
@@ -103,7 +102,6 @@ function SnackForm({ date, initial, secret, onSaved, onClose }) {
     const ev = eggOn ? egg : 0;
     const oth = others.filter((o) => o.n.trim() && o.q > 0).map((o) => ({ n: o.n.trim(), q: o.q }));
     if (!nm) return setMsg('이름을 입력해 주세요.');
-    if (!mv && !ev && !oth.length) return setMsg('간식을 하나 이상 선택하고 수량을 1개 이상으로 입력해 주세요.');
     setBusy(true);
     setMsg('');
     try {
@@ -121,7 +119,7 @@ function SnackForm({ date, initial, secret, onSaved, onClose }) {
         if (error) throw error;
         try { localStorage.setItem('snack_name', nm); } catch (e) {}
         setMine(date, { id: data, pin });
-        onSaved(`신청이 완료되었습니다 🎉 수정·취소용 인증번호: ${pin} (이 기기에 저장되었어요. 꼭 기억해 주세요)`, true);
+        onSaved(`신청이 완료되었습니다 🎉 수정·취소용 인증번호: ${pin} (이 기기에 저장되었어요.)`, true);
       }
     } catch (e) {
       setMsg(errMsg(e));
@@ -449,7 +447,7 @@ export default function Home() {
 
   return (
     <main>
-      <h1> 🍪A7 간식 신청 🍪</h1>
+      <h1>🍪 A7 모임 간식 신청 🍪</h1>
       <div className="tabs">
         <button type="button" className={tab === 'cal' ? '' : 'g'} onClick={() => { setTab('cal'); setView(null); }}>📅 달력</button>
         <button type="button" className={tab === 'adm' ? '' : 'g'} onClick={() => { setTab('adm'); setView(null); }}>🔒 관리자</button>
