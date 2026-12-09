@@ -449,7 +449,7 @@ export default function Home() {
 
   return (
     <main>
-      <h1>우리 모임 간식 신청소 🍪</h1>
+      <h1> 🍪A7 간식 신청 🍪</h1>
       <div className="tabs">
         <button type="button" className={tab === 'cal' ? '' : 'g'} onClick={() => { setTab('cal'); setView(null); }}>📅 달력</button>
         <button type="button" className={tab === 'adm' ? '' : 'g'} onClick={() => { setTab('adm'); setView(null); }}>🔒 관리자</button>
