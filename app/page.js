@@ -63,8 +63,13 @@ const reasonBlocked = (key, holidays) => {
 
 const items = (s) => {
   const l = [];
-  l.push(['우유', s.milk > 0 ? `${s.milk}개` : '신청안함']);
-  l.push(['계란', s.egg > 0 ? `${s.egg}개` : '신청안함']);
+  if (!(s.milk > 0) && !(s.egg > 0)) {
+    // 우유·계란이 모두 0개이면 한 줄로 안내합니다.
+    l.push(['매점주문없어요', '']);
+  } else {
+    l.push(['우유', s.milk > 0 ? `${s.milk}개` : '신청안함']);
+    l.push(['계란', s.egg > 0 ? `${s.egg}개` : '신청안함']);
+  }
   (s.others || []).forEach((o) => l.push([o.n, `${o.q}개`]));
   return l;
 };
